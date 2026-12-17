@@ -1,0 +1,128 @@
+diff --git a/android/app/src/main/java/com/leanbitlab/ltvL/InputSelector.java b/android/app/src/main/java/com/leanbitlab/ltvL/InputSelector.java
+new file mode 100644
+index 0000000..5c78b2a
+--- /dev/null
++++ b/android/app/src/main/java/com/leanbitlab/ltvL/InputSelector.java
+@@ -0,0 +1,58 @@
++package com.omeda.arc;
++
++import android.app.Activity;
++import android.app.AlertDialog;
++import android.content.Context;
++import android.content.Intent;
++import android.media.tv.TvContract;
++import android.media.tv.TvInputInfo;
++import android.media.tv.TvInputManager;
++import android.widget.Toast;
++
++import java.util.ArrayList;
++import java.util.List;
++
++/** System dialog listing the hardware inputs (HDMI, AV, ...) of the TV. */
++final class InputSelector {
++    private InputSelector() {}
++
++    static void show(Activity activity) {
++        List<TvInputInfo> inputs = new ArrayList<>();
++        List<CharSequence> labels = new ArrayList<>();
++        TvInputManager manager = (TvInputManager) activity.getSystemService(Context.TV_INPUT_SERVICE);
++
++        if (manager != null) {
++            for (TvInputInfo info : manager.getTvInputList()) {
++                // Skip tuners, and CEC devices that sit on top of an HDMI port
++                if (!info.isPassthroughInput() || info.getParentId() != null) continue;
++                CharSequence label = info.loadLabel(activity);
++                inputs.add(info);
++                labels.add(label != null ? label : info.getId());
++            }
++        }
++
++        if (inputs.isEmpty()) {
++            toast(activity, "Входы HDMI/AV не найдены");
++            return;
++        }
++
++        new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
++                .setTitle("Выбор входа")
++                .setItems(labels.toArray(new CharSequence[0]), (dialog, which) -> {
++                    Intent intent = new Intent(Intent.ACTION_VIEW,
++                            TvContract.buildChannelUriForPassthroughInput(inputs.get(which).getId()));
++                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
++                    try {
++                        activity.startActivity(intent);
++                    } catch (RuntimeException e) {
++                        toast(activity, "Не удалось открыть вход");
++                    }
++                })
++                .setNegativeButton(android.R.string.cancel, null)
++                .show();
++    }
++
++    private static void toast(Context context, String text) {
++        Toast.makeText(context, text, Toast.LENGTH_LONG).show();
++    }
++}
+diff --git a/android/app/src/main/java/com/leanbitlab/ltvL/MainActivity.java b/android/app/src/main/java/com/leanbitlab/ltvL/MainActivity.java
+index a3c4198..5494899 100644
+--- a/android/app/src/main/java/com/leanbitlab/ltvL/MainActivity.java
++++ b/android/app/src/main/java/com/leanbitlab/ltvL/MainActivity.java
+@@ -364,6 +364,10 @@ public class MainActivity extends FlutterActivity {
+                     deleteWatchNextCacheBefore(Long.MAX_VALUE);
+                     mainHandler.post(() -> result.success(null));
+                 });
++                case "openInputSelector" -> {
++                    InputSelector.show(this);
++                    result.success(null);
++                }
+                 default -> throw new IllegalArgumentException("Unknown method: " + call.method);
+             }
+         });
+diff --git a/lib/flauncher_channel.dart b/lib/flauncher_channel.dart
+index f7d3afa..01d8eaa 100644
+--- a/lib/flauncher_channel.dart
++++ b/lib/flauncher_channel.dart
+@@ -140,6 +140,9 @@ class FLauncherChannel {
+   Future<void> openWifiSettings() async =>
+       await _methodChannel.invokeMethod("openWifiSettings");
+ 
++  Future<void> openInputSelector() async =>
++      await _methodChannel.invokeMethod("openInputSelector");
++
+   Future<void> startAmbientMode() async =>
+       await _methodChannel.invokeMethod("startAmbientMode");
+ 
+diff --git a/lib/widgets/focus_aware_app_bar.dart b/lib/widgets/focus_aware_app_bar.dart
+index 59ebbfa..113f4e1 100644
+--- a/lib/widgets/focus_aware_app_bar.dart
++++ b/lib/widgets/focus_aware_app_bar.dart
+@@ -1,3 +1,4 @@
++import 'package:arclauncher/flauncher_channel.dart';
+ import 'package:arclauncher/widgets/settings/settings_panel.dart';
+ import 'package:flutter/material.dart';
+ import 'package:provider/provider.dart';
+@@ -130,6 +131,25 @@ class FocusAwareAppBarState extends State<FocusAwareAppBar>
+                     )
+                   : const SizedBox.shrink(),
+               ),
++              // TV inputs button (HDMI / AV)
++              Padding(
++                padding: const EdgeInsets.only(right: 8),
++                child: AppBarFocusRing(
++                  onPressed: () => FLauncherChannel().openInputSelector(),
++                  semanticLabel: 'Inputs',
++                  child: const Padding(
++                    padding: EdgeInsets.all(4),
++                    child: Icon(
++                      Icons.input,
++                      size: 20,
++                      color: Colors.white,
++                      shadows: [
++                        Shadow(color: Colors.black54, blurRadius: 8, offset: Offset(0, 2)),
++                      ],
++                    ),
++                  ),
++                ),
++              ),
+               // WiFi usage widget
+               Selector<SettingsService, bool>(
+                 selector: (_, settings) => settings.showWifiWidgetInStatusBar,
