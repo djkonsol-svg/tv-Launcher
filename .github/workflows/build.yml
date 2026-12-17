@@ -1,0 +1,45 @@
+name: Build APK
+on:
+  workflow_dispatch:
+  push:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: patch
+      - uses: actions/checkout@v4
+        with:
+          repository: meddouribadis/arclauncher
+          ref: 1.3.0
+          path: app
+      - run: git apply ../patch/inputs-button.patch
+        working-directory: app
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.41.9"
+          channel: stable
+      - name: Create signing key
+        run: |
+          keytool -genkeypair -keystore app/android/app/upload-keystore.jks \
+            -storepass android123 -keypass android123 -alias key \
+            -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Personal"
+      - name: Build
+        working-directory: app
+        env:
+          SIGNING_KEYSTORE_PASSWORD: android123
+          SIGNING_KEY_ALIAS: key
+          SIGNING_KEY_PASSWORD: android123
+        run: |
+          flutter pub get
+          flutter build apk --release --flavor github
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arclauncher-inputs
+          path: app/build/app/outputs/**/*armeabi-v7a*release.apk
+          if-no-files-found: error
